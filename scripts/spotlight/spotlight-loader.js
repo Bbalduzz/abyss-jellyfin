@@ -4,7 +4,7 @@
   var STYLE_ID = "abyss-spotlight-frame-style";
   var FRAME_CLASS = "featurediframe";
 
-  var spotlightUrl = "ui/spotlight.html";
+  var spotlightUrl = "abyss-hardened/spotlight.html";
   try {
     var cs = document.currentScript;
     if (cs && cs.src) {
@@ -13,6 +13,12 @@
   } catch (e) {
     // Fall back to the relative default above.
   }
+
+  try {
+    var frameUrl = new URL(spotlightUrl, window.location.href);
+    if (frameUrl.origin !== window.location.origin || !/^https?:$/.test(frameUrl.protocol)) return;
+    spotlightUrl = frameUrl.href;
+  } catch (e) { return; }
 
   var lifecycleObserver = null;
   var lifecycleCleanup = function () { };
@@ -24,6 +30,18 @@
   var backdropLayerA = null;
   var backdropLayerB = null;
   var activeBackdropLayer = null;
+  var backdropGeneration = 0;
+
+  function clearPrivateArtwork() {
+    backdropGeneration++;
+    [backdropLayerA, backdropLayerB].forEach(function (layer) {
+      if (!layer) return;
+      layer.style.backgroundImage = "";
+      layer.classList.remove("is-active");
+    });
+    activeBackdropLayer = null;
+    clearSpotlightBackdrop();
+  }
 
   function safe(fn) {
     // Runs fn and swallows/reports any error so one failure never kills the loader.
@@ -73,7 +91,7 @@
     currentSync = null;
     spotlightFocused = false;
     document.documentElement.classList.remove("abyss-spotlight-visible");
-    clearSpotlightBackdrop();
+    clearPrivateArtwork();
   }
 
   function installFrameStyle() {
@@ -122,16 +140,25 @@
   }
 
   function setSpotlightBackdrop(url) {
-    if (!url || !backdropOverlay) return;
+    if (!url || !backdropOverlay || typeof url !== "string") return;
+    try {
+      var parsed = new URL(url, window.location.href);
+      if (parsed.protocol !== "blob:" || parsed.origin !== window.location.origin ||
+          !/^blob:https?:\/\/[^/]+\/[a-f0-9-]+$/i.test(parsed.href)) return;
+      url = parsed.href;
+    } catch (e) { return; }
     safe(function () {
       var incoming = activeBackdropLayer === backdropLayerA ? backdropLayerB : backdropLayerA;
       var outgoing = activeBackdropLayer;
 
+      var generation = backdropGeneration;
       var img = new Image();
       img.onload = function () {
         safe(function () {
+          if (generation !== backdropGeneration) return;
           incoming.style.backgroundImage = 'url("' + url + '")';
           requestAnimationFrame(function () {
+            if (generation !== backdropGeneration) return;
             incoming.classList.add("is-active");
             if (outgoing && outgoing !== incoming) {
               setTimeout(function () {
@@ -148,14 +175,8 @@
 
   function postToFrame(iframe, action) {
     if (!iframe || !iframe.contentWindow) return;
-    var targetOrigin = "*";
-    try {
-      if (window.location && window.location.origin && window.location.origin !== "null") {
-        targetOrigin = window.location.origin;
-      }
-    } catch (e) {
-      // keep "*" fallback
-    }
+    var targetOrigin = window.location.origin;
+    if (!/^https?:\/\//.test(targetOrigin)) return;
     safe(function () {
       iframe.contentWindow.postMessage({ type: "abyss-spotlight", action: action }, targetOrigin);
     });
@@ -234,13 +255,17 @@
   }
 
   window.addEventListener("message", function (event) {
-    if (!currentIframe || event.source !== currentIframe.contentWindow) return;
+    if (!currentIframe || event.source !== currentIframe.contentWindow || event.origin !== window.location.origin) return;
     if (!event.data || event.data.type !== "abyss-spotlight") return;
     if (event.data.action === "leave") {
       spotlightFocused = false;
       safe(function () {
-        focusNearestOutside(currentIframe, event.data.direction || "down");
+        focusNearestOutside(currentIframe, event.data.direction === "up" ? "up" : "down");
       });
+      return;
+    }
+    if (event.data.action === "session-ended") {
+      clearPrivateArtwork();
       return;
     }
     if (event.data.action === "backdrop-sync") {
@@ -358,6 +383,7 @@
         iframe.setAttribute("tabindex", "0");
         iframe.src = spotlightUrl;
         iframe.title = "Abyss Spotlight";
+        iframe.referrerPolicy = "no-referrer";
         iframe.addEventListener("blur", function () { spotlightFocused = false; });
         var sections = homeTab.querySelector ? homeTab.querySelector(".sections") : null;
         homeTab.insertBefore(iframe, sections || homeTab.firstChild);

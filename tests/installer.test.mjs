@@ -1,124 +1,102 @@
 import assert from 'node:assert/strict';
+import { readFile, writeFile, mkdir, mkdtemp, rm, symlink, chmod, stat, cp } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
 
-const shell = await readFile(new URL('../setup.sh', import.meta.url), 'utf8');
-const powershell = await readFile(new URL('../setup.ps1', import.meta.url), 'utf8');
-const docker = await readFile(new URL('../scripts/docker/abyss-spotlight.sh', import.meta.url), 'utf8');
-const loader = await readFile(new URL('../scripts/spotlight/spotlight-loader.js', import.meta.url), 'utf8');
-const batchInstall = await readFile(new URL('../scripts/spotlight/spotlight-install.bat', import.meta.url), 'utf8');
-const batchUninstall = await readFile(new URL('../scripts/spotlight/spotlight-uninstall.bat', import.meta.url), 'utf8');
+const root = fileURLToPath(new URL('../', import.meta.url));
+const installer = join(root, 'install.py');
+const hash = data => createHash('sha256').update(data).digest('hex');
+const original = '<!doctype html><html><head><title>Jellyfin</title></head><body>test</body></html>\n';
+const skip = process.platform === 'win32';
+const run = (action, path, source = installer) =>
+  spawnSync('python3', ['-I', source, action, ...(path ? [path] : [])], { encoding: 'utf8' });
 
-test('spotlight loader parses and owns the injection seam', () => {
-  assert.doesNotThrow(() => new vm.Script(loader));
-  assert.match(loader, /featurediframe/);
-  assert.match(loader, /abyss-spotlight/);
-  assert.match(loader, /postMessage/);
-});
-
-test('installers use the loader instead of replacing webpack chunks', () => {
-  for (const source of [shell, powershell, docker, batchInstall, batchUninstall]) {
-    assert.match(source, /spotlight-loader\.js/);
-    assert.match(source, /data-abyss-spotlight/);
+test('manifest covers exactly the five installed assets', async () => {
+  const sums = (await readFile(join(root, 'SHA256SUMS'), 'utf8')).trim().split('\n');
+  const expected = new Set(['abyss.css', ...['spotlight.html','spotlight.css','spotlight.js','spotlight-loader.js'].map(x => 'scripts/spotlight/' + x)]);
+  assert.equal(sums.length, expected.size);
+  for (const line of sums) {
+    const [sum, path] = line.split('  ');
+    assert.ok(expected.delete(path), path);
+    assert.equal(hash(await readFile(join(root, path))), sum, path);
   }
-  assert.doesNotMatch(shell, /cp -f "\$chunk_src" "\$chunk_file"/);
-  assert.doesNotMatch(powershell, /Copy-Item \$chunkSrc \$chunkFile/);
+  assert.equal(expected.size, 0);
 });
 
-test('installers preserve unrelated custom css', () => {
-  assert.match(shell, /ABYSS THEME START/);
-  assert.match(powershell, /ABYSS THEME START/);
-  assert.doesNotMatch(shell, /d\['CustomCss'\]\s*=\s*''/);
-  assert.doesNotMatch(powershell, /\.CustomCss\s*=\s*""/);
+async function fixture(fn) {
+  const dir = await mkdtemp(join(root, '.hardening-test-'));
+  const web = join(dir, 'web');
+  await mkdir(web, { mode: 0o755 });
+  await writeFile(join(web, 'index.html'), original, { mode: 0o640 });
+  try { await fn(dir, web); }
+  finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+test('offline installation and uninstall restore exact original index and permissions', { skip }, async () => {
+  await fixture(async (dir, web) => {
+    const index = join(web, 'index.html');
+    const before = await stat(index);
+    const install = run('install', web);
+    assert.equal(install.status, 0, install.stderr);
+    const html = await readFile(index, 'utf8');
+    assert.match(html, /abyss-hardened\/abyss\.css/);
+    assert.match(html, /abyss-hardened\/spotlight-loader\.js/);
+    assert.equal((await stat(index)).mode & 0o777, before.mode & 0o777);
+    assert.equal((await stat(join(dir, '.abyss-hardened-state-web'))).mode & 0o777, 0o700);
+    assert.notEqual(run('install', web).status, 0);
+    const uninstall = run('uninstall', web);
+    assert.equal(uninstall.status, 0, uninstall.stderr);
+    assert.equal(await readFile(index, 'utf8'), original);
+    await assert.rejects(stat(join(web, 'abyss-hardened')));
+  });
 });
 
-test('installers use Jellyfin 12 standard authorization headers', () => {
-  for (const source of [shell, powershell]) {
-    assert.doesNotMatch(source, /X-Emby-Authorization/i);
-    assert.match(source, /Authorization/);
-    assert.match(source, /MediaBrowser Client=/);
-  }
-  assert.equal(shell.match(/-H "Authorization:/g)?.length, 8);
-  assert.equal(powershell.match(/"Authorization"\s*=/g)?.length, 2);
+test('refuse symlinks and untrusted writable directories', { skip }, async () => {
+  await fixture(async (dir, web) => {
+    const link = join(dir, 'link');
+    await symlink(web, link);
+    assert.notEqual(run('install', link).status, 0);
+    await chmod(web, 0o777);
+    assert.notEqual(run('install', web).status, 0);
+    await chmod(web, 0o755);
+    const index = join(web, 'index.html');
+    await rm(index);
+    await writeFile(join(dir, 'other'), original);
+    await symlink(join(dir, 'other'), index);
+    assert.notEqual(run('install', web).status, 0);
+    assert.equal(await readFile(join(dir, 'other'), 'utf8'), original);
+  });
 });
 
-test('shell css transform is idempotent and uninstall is surgical', { skip: process.platform === 'win32' }, () => {
-  const setupPath = fileURLToPath(new URL('../setup.sh', import.meta.url));
-  const runTransform = (mode, input) => spawnSync(
-    'bash',
-    ['-c', 'source "$1"; transform_branding_json "$2"', 'bash', setupPath, mode],
-    { input: JSON.stringify({ CustomCss: input }), encoding: 'utf8' }
-  );
-  const original = '.other-plugin { color: red; }';
-  const installed = runTransform('install', original);
-  assert.equal(installed.status, 0, installed.stderr);
-  const installedCss = JSON.parse(installed.stdout).CustomCss;
-  assert.equal(installedCss.match(/ABYSS THEME START/g)?.length, 1);
-  assert.match(installedCss, /\.other-plugin/);
-  assert.ok(installedCss.indexOf('@import') < installedCss.indexOf('.other-plugin'));
-
-  const reinstalled = runTransform('install', installedCss);
-  assert.equal(reinstalled.status, 0, reinstalled.stderr);
-  const reinstalledCss = JSON.parse(reinstalled.stdout).CustomCss;
-  assert.equal(reinstalledCss.match(/ABYSS THEME START/g)?.length, 1);
-
-  const uninstalled = runTransform('uninstall', reinstalledCss);
-  assert.equal(uninstalled.status, 0, uninstalled.stderr);
-  assert.equal(JSON.parse(uninstalled.stdout).CustomCss, original);
+test('uninstall refuses to overwrite an upgraded index or remove modified assets', { skip }, async () => {
+  await fixture(async (dir, web) => {
+    const result = run('install', web);
+    assert.equal(result.status, 0, result.stderr);
+    const index = join(web, 'index.html');
+    const patched = await readFile(index);
+    await writeFile(index, 'new Jellyfin version');
+    assert.notEqual(run('uninstall', web).status, 0);
+    assert.equal(await readFile(index, 'utf8'), 'new Jellyfin version');
+    await writeFile(index, patched);
+    const css = join(web, 'abyss-hardened', 'abyss.css');
+    await writeFile(css, 'modified asset');
+    assert.notEqual(run('uninstall', web).status, 0);
+    assert.equal(await readFile(css, 'utf8'), 'modified asset');
+    assert.deepEqual(await readFile(index), patched);
+  });
 });
 
-test('windows powershell css transform is surgical', { skip: process.platform !== 'win32' }, () => {
-  const setupPath = fileURLToPath(new URL('../setup.ps1', import.meta.url)).replaceAll("'", "''");
-  const command = `$env:ABYSS_SETUP_LIB_ONLY='1'; . '${setupPath}'; $original='.other-plugin { color: red; }'; $installed=Add-AbyssCssText $original; $uninstalled=Remove-AbyssCssText $installed; [pscustomobject]@{Installed=$installed;Uninstalled=$uninstalled}|ConvertTo-Json -Compress`;
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command], { encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
-  const transformed = JSON.parse(result.stdout);
-  assert.ok(transformed.Installed.indexOf('@import') < transformed.Installed.indexOf('.other-plugin'));
-  assert.equal(transformed.Uninstalled, '.other-plugin { color: red; }');
-});
-
-test('shell installer remains compatible with macos bash', () => {
-  assert.doesNotMatch(shell, /\$\{[^}]+\^\^}/);
-});
-
-test('shell index patch and legacy migration round trip safely', { skip: process.platform === 'win32' }, async () => {
-  const setupPath = fileURLToPath(new URL('../setup.sh', import.meta.url));
-  const tempRoot = join(process.cwd(), '.tmp');
-  await mkdir(tempRoot, { recursive: true });
-  const fixture = await mkdtemp(join(tempRoot, 'installer-'));
-  const indexPath = join(fixture, 'index.html');
-  const chunkPath = join(fixture, 'home-html.fixture.chunk.js');
-  const originalHtml = '<!doctype html><html><body><main>Jellyfin</main></body></html>\n';
-  try {
-    await writeFile(indexPath, originalHtml);
-    await chmod(indexPath, 0o640);
-    const patch = mode => spawnSync('bash', ['-c', 'source "$1"; set_spotlight_index "$2" "$3"', 'bash', setupPath, indexPath, mode], { encoding: 'utf8' });
-    assert.equal(patch('install').status, 0);
-    assert.equal(patch('install').status, 0);
-    const installedHtml = await readFile(indexPath, 'utf8');
-    assert.equal(installedHtml.match(/data-abyss-spotlight/g)?.length, 1);
-    assert.equal((await stat(indexPath)).mode & 0o777, 0o640);
-    assert.equal(patch('uninstall').status, 0);
-    assert.equal(await readFile(indexPath, 'utf8'), originalHtml);
-
-    await writeFile(chunkPath, 'featurediframe');
-    await writeFile(`${chunkPath}.bak`, 'original chunk');
-    const restore = spawnSync('bash', ['-c', 'source "$1"; restore_legacy_chunk "$2"', 'bash', setupPath, fixture], { encoding: 'utf8' });
-    assert.equal(restore.status, 0, restore.stderr);
-    assert.equal(await readFile(chunkPath, 'utf8'), 'original chunk');
-    await assert.rejects(readFile(`${chunkPath}.bak`));
-
-    await writeFile(chunkPath, 'unrelated chunk');
-    await writeFile(`${chunkPath}.bak`, 'unowned backup');
-    const preserve = spawnSync('bash', ['-c', 'source "$1"; restore_legacy_chunk "$2"', 'bash', setupPath, fixture], { encoding: 'utf8' });
-    assert.equal(preserve.status, 0, preserve.stderr);
-    assert.equal(await readFile(chunkPath, 'utf8'), 'unrelated chunk');
-    assert.equal(await readFile(`${chunkPath}.bak`, 'utf8'), 'unowned backup');
-  } finally {
-    await rm(fixture, { recursive: true, force: true });
-  }
+test('tampered source asset fails verification', { skip }, async () => {
+  await fixture(async (dir) => {
+    for (const path of ['install.py','SHA256SUMS','abyss.css','scripts/spotlight']) {
+      const dst = join(dir, path);
+      if (path.includes('/')) await mkdir(join(dir, 'scripts'), { recursive: true });
+      await cp(join(root, path), dst, { recursive: true });
+    }
+    await writeFile(join(dir, 'abyss.css'), 'tampered');
+    assert.notEqual(run('verify', undefined, join(dir, 'install.py')).status, 0);
+  });
 });

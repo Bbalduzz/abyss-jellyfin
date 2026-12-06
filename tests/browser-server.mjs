@@ -58,7 +58,7 @@ createServer(async (request, response) => {
     return;
   }
 
-  const pathname = url.pathname === '/' ? '/tests/spotlight-harness.html' : decodeURIComponent(url.pathname);
+  const pathname = url.pathname === '/' ? '/tests/spotlight-harness.html' : decodeURIComponent(url.pathname).replace(/^\/web\/abyss-hardened\//, '/scripts/spotlight/');
   const filePath = resolve(root, `.${pathname}`);
   if (filePath !== root && !filePath.startsWith(`${root}${sep}`)) {
     response.writeHead(403).end();
