@@ -1,20 +1,12 @@
 /* 1. IMPORTS & FONTS
    - Override this to customise font of abyss for your setup. */
 
-@import url('https://fonts.googleapis.com/css2?family=Google+Sans:ital,opsz,wght@0,17..18,400..700;1,17..18,400..700&display=swap');
-
-@font-face {
-    font-family: 'Material Icons Round';
-    font-style: normal;
-    font-weight: 400;
-    src: url(https://cdn.jsdelivr.net/npm/material-icons@1.13.12/iconfont/material-icons-round.woff2) format('woff2');
-}
 
 /* Force rendering on icon elements across the theme */
 .material-icons-round,
 .material-symbols-rounded,
 [class*="material-icons"] {
-    font-family: 'Material Icons Round' !important;
+
     font-weight: normal;
     font-style: normal;
     line-height: 1;
@@ -84,7 +76,7 @@ html[data-theme="dark"] {
 }
 
 body {
-    font-family: "Google Sans", sans-serif;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-optical-sizing: auto;
     font-style: normal;
     font-variation-settings: "GRAD" 0;
@@ -92,7 +84,7 @@ body {
 }
 
 .material-icons {
-    font-family: 'Material Icons Round' !important;
+
     font-weight: normal;
     font-style: normal;
     line-height: 1;
@@ -459,7 +451,7 @@ header.MuiAppBar-root>.MuiToolbar-root>.MuiStack-root:last-child .MuiButtonGroup
 
 /*Counter Chip*/
 header.MuiAppBar-root>.MuiToolbar-root:nth-child(2)>.MuiBox-root>.MuiChip-root {
-    font-family: "Google Sans", sans-serif !important;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
     font-size: medium;
     font-weight: 500;
     padding: 0.75rem 0;
@@ -582,7 +574,7 @@ html[data-theme="dark"] .MuiToolbar-root {
 }
 
 html[data-theme="dark"] .MuiTypography-root {
-    font-family: "Google Sans", sans-serif !important;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
 }
 
 html[data-theme="dark"] .MuiToolbar-root .MuiButton-root,
@@ -1105,7 +1097,7 @@ html[data-theme="dark"] #displayPreferencesPage form button[type="submit"].MuiBu
     border-radius: var(--abyss-radius);
     color: rgb(var(--abyss-accent)) !important;
     font-weight: 500;
-    font-family: "Google Sans", sans-serif;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     border: solid 1px rgba(245, 245, 247, 0.2) !important;
 }
 
