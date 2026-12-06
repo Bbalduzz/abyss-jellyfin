@@ -30,6 +30,18 @@
   var backdropLayerA = null;
   var backdropLayerB = null;
   var activeBackdropLayer = null;
+  var backdropGeneration = 0;
+
+  function clearPrivateArtwork() {
+    backdropGeneration++;
+    [backdropLayerA, backdropLayerB].forEach(function (layer) {
+      if (!layer) return;
+      layer.style.backgroundImage = "";
+      layer.classList.remove("is-active");
+    });
+    activeBackdropLayer = null;
+    clearSpotlightBackdrop();
+  }
 
   function safe(fn) {
     // Runs fn and swallows/reports any error so one failure never kills the loader.
@@ -79,7 +91,7 @@
     currentSync = null;
     spotlightFocused = false;
     document.documentElement.classList.remove("abyss-spotlight-visible");
-    clearSpotlightBackdrop();
+    clearPrivateArtwork();
   }
 
   function installFrameStyle() {
@@ -139,11 +151,14 @@
       var incoming = activeBackdropLayer === backdropLayerA ? backdropLayerB : backdropLayerA;
       var outgoing = activeBackdropLayer;
 
+      var generation = backdropGeneration;
       var img = new Image();
       img.onload = function () {
         safe(function () {
+          if (generation !== backdropGeneration) return;
           incoming.style.backgroundImage = 'url("' + url + '")';
           requestAnimationFrame(function () {
+            if (generation !== backdropGeneration) return;
             incoming.classList.add("is-active");
             if (outgoing && outgoing !== incoming) {
               setTimeout(function () {
@@ -247,6 +262,10 @@
       safe(function () {
         focusNearestOutside(currentIframe, event.data.direction === "up" ? "up" : "down");
       });
+      return;
+    }
+    if (event.data.action === "session-ended") {
+      clearPrivateArtwork();
       return;
     }
     if (event.data.action === "backdrop-sync") {

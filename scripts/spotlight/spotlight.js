@@ -124,7 +124,8 @@
 			function normalizeAddress(value) {
 				if (!value) return '';
 				try {
-					const url = new URL(value, window.location.origin);
+					const url = new URL(value);
+					if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '';
 					return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 				} catch { return ''; }
 			}
@@ -136,13 +137,18 @@
 				return match ? normalizeAddress(loc.origin + match[1]) : '';
 			}
 
+			function validId(value) {
+				return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+			}
+
 			function getAuth(baseUrl) {
 				try {
 					const credentials = JSON.parse(localStorage.getItem('jellyfin_credentials'));
 					const servers = credentials?.Servers || [];
 					const matchesBase = server => [server.ManualAddress, server.LocalAddress, server.RemoteAddress]
 						.some(address => normalizeAddress(address) === baseUrl);
-					const server = servers.find(entry => entry.AccessToken && entry.UserId && matchesBase(entry));
+					const server = servers.find(entry => entry && typeof entry.AccessToken === 'string' &&
+						/^[A-Za-z0-9._~-]{1,256}$/.test(entry.AccessToken) && validId(entry.UserId) && matchesBase(entry));
 					return { token: server?.AccessToken, userId: server?.UserId };
 				} catch { return {}; }
 			}
@@ -190,6 +196,7 @@
 			}
 
 			async function fetchImage(url, signal) {
+				if (!sessionCurrent()) { invalidateSession(); return null; }
 				if (imageCache.has(url)) return imageCache.get(url);
 				try {
 					const response = await fetchLocal(url, signal);
@@ -240,7 +247,28 @@
 			if (!base || !token || !userId) { $('empty').style.display = 'flex'; return; }
 			const headers = authHeaders(token);
 
+			function sessionCurrent() {
+				const current = getAuth(base);
+				return current.token === token && current.userId === userId;
+			}
+
+			function invalidateSession() {
+				if (disposed) return;
+				dispose();
+				$('content').style.display = 'none';
+				$('backdrop-img').removeAttribute('src');
+				$('logo').removeAttribute('src');
+				$('empty').style.display = 'flex';
+				window.parent.postMessage({ type: 'abyss-spotlight', action: 'session-ended' }, window.location.origin);
+				window.location.reload();
+			}
+
+
 			function fetchLocal(value, signal) {
+				if (!sessionCurrent()) {
+					invalidateSession();
+					throw new DOMException('Session changed', 'AbortError');
+				}
 				const url = new URL(value, window.location.href);
 				const server = new URL(base);
 				const prefix = server.pathname.replace(/\/+$/, '') + '/';
@@ -248,7 +276,14 @@
 					url.username || url.password || !url.pathname.startsWith(prefix)) {
 					throw new Error('Blocked non-local Spotlight request');
 				}
-				return fetch(url.href, { headers, signal, mode: 'same-origin', redirect: 'error' });
+				const path = url.pathname.slice(prefix.length);
+				const allowed = path === 'Users/' + userId + '/Items' ||
+					path === 'Users/' + userId + '/Items/Resume' ||
+					(path === 'Shows/NextUp' && url.searchParams.get('UserId') === userId) ||
+					/^Items\/[A-Za-z0-9_-]{1,128}\/Images\/(?:Logo|Primary|Backdrop)(?:\/\d+)?$/.test(path);
+				if (!allowed || url.hash) throw new Error('Blocked unexpected Spotlight API request');
+				return fetch(url.href, { headers, signal, method: 'GET', mode: 'same-origin',
+					redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer' });
 			}
 
 
@@ -300,7 +335,7 @@
 					}
 				}
 
-				return [...picked.values()].slice(0, MAX_ITEMS);
+				return [...picked.values()].filter(item => validId(item.Id)).slice(0, MAX_ITEMS);
 			}
 
 			function stopAuto() {
@@ -361,7 +396,7 @@
 
 			function itemImageUrls(item) {
 				const isEpisode = item.Type === 'Episode';
-				const artworkId = isEpisode ? item.SeriesId || item.Id : item.Id;
+				const artworkId = isEpisode ? (validId(item.SeriesId) ? item.SeriesId : item.Id) : item.Id;
 				return {
 					primary: isEpisode ? imageUrl(item.Id, 'Primary') : null,
 					backdrop: imageUrl(artworkId, 'Backdrop', 0),
@@ -433,7 +468,7 @@
 
 			function updateContent(item, artwork) {
 				const isEpisode = item.Type === 'Episode';
-				const detailId = isEpisode ? item.SeriesId || item.Id : item.Id;
+				const detailId = isEpisode ? (validId(item.SeriesId) ? item.SeriesId : item.Id) : item.Id;
 				const detailRoute = `/details?id=${detailId}`;
 				const playRoute = `/video?id=${item.Id}`;
 				const title = isEpisode ? item.SeriesName || item.Name : item.Name;
@@ -557,6 +592,7 @@
 			async function renderItem(index) {
 				const item = items[index];
 				if (!item || paused || disposed) return false;
+				if (!sessionCurrent()) { invalidateSession(); return false; }
 				renderController?.abort();
 				renderController = new AbortController();
 				const { signal } = renderController;
@@ -667,6 +703,9 @@
 			});
 			document.addEventListener('visibilitychange', () => { document.hidden ? pause() : resume(); });
 			window.addEventListener('pagehide', dispose, { once: true });
+			window.addEventListener('storage', event => {
+				if ((event.key === 'jellyfin_credentials' || event.key === null) && !sessionCurrent()) invalidateSession();
+			});
 			reducedMotion.addEventListener?.('change', () => {
 				if (reducedMotion.matches) {
 					zoomAnimation?.cancel();
