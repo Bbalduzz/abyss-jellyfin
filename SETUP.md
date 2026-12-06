@@ -1,318 +1,49 @@
-# Setup Guide
+# Offline installation — experimental
 
-For proper installation of [Abyss](https://aumgupta.github.io/abyss-jellyfin/), follow the exact steps mentioned below.
+## Requirements
 
-<!-- Win -->
-<details>
-<summary><h2>Windows</h2></summary>
+- Linux/macOS, or a Linux container with Python 3 and Bash; Windows is not supported by this installer.
+- A complete, independently reviewed source tree from a specific commit, not a standalone setup script.
+- A stopped Jellyfin instance during changes, and trusted local directories owned by root or the installing user. Do not run scripts from untrusted or service-writable locations. Do not use a remote shell pipeline.
+- Write access to the actual Jellyfin web directory and its parent. The installer does not elevate privileges. If an administrator must run it, stage the reviewed source in an administrator-controlled directory first (including its ancestors and files).
 
-Download the latest `abyss-setup-vX.X.X.exe` from the [Releases](https://github.com/AumGupta/abyss-jellyfin/releases/latest) page and run it, a command prompt screen will pop up:
+If upgrading from upstream Abyss, remove its Spotlight injection and old external custom CSS from Jellyfin first using the original documented manual removal procedure, and take your own backup. The new installer deliberately does not import or restore arbitrary legacy .bak files. Do not mix the two installers.
 
-> <img src="docs/assets/images/setup/e1.png" style="width:50%;"/>
+## Verify and install
 
+Run from the root of the reviewed source tree:
 
-## 1. Installation
-
-1. Type `1` and press `ENTER`.
-> <img src="docs/assets/images/setup/i1.png" style="width:50%;"/>
-
-2. Press `ENTER` to default to server url as `localhost:8096` or type server URL.
-> <img src="docs/assets/images/setup/i2.png" style="width:50%;"/>
->
-> [!NOTE]
-> As of now the setup works on the same machine as your server.
-
-3. Enter your Jellyfin admin username and password (you get 3 tries for typing the correct password).
-> <img src="docs/assets/images/setup/i3.png" style="width:50%;"/><img src="docs/assets/images/setup/i4.png" style="width:50%;"/>
-
-5. **DONE**. Your final screen should look like this, make sure you follow the `Next steps` shown on your screen at the end of setup.
-> <img src="docs/assets/images/setup/i5.png" style="width:50%;"/>
-
-***
-
-<details>
-<summary><h2>Uninstallation</h2></summary>
-
-1. Type `2` and press `ENTER`.
-> <img src="docs/assets/images/setup/u1.png" style="width:50%;"/>
-
-2. Follow steps **2** and **3** of Installation section 
-
-3. **DONE**. Your final screen should look like this, make sure you follow the `Next steps` shown on your screen at the end of setup.
-> <img src="docs/assets/images/setup/u2.png" style="width:50%;"/>
-</details>
-</details>
-
-<!-- Linus -->
-<details>
-<summary><h2>Linux & MacOS</h2></summary>
-
-Download the latest **`abyss-setup-vX.X.X.sh`** from the [Releases](https://github.com/AumGupta/abyss-jellyfin/releases/latest) page and run it:
-
-```bash
-chmod +x abyss-setup-vX.X.X.sh
-sudo ./abyss-setup-vX.X.X.sh
+```sh
+bash setup.sh verify
+bash setup.sh install /usr/share/jellyfin/web
 ```
 
-> ## NOTE
-> Requires `curl` and `python3`, which are available by default on most Linux distributions.
+Replace the example with the absolute **physical** web directory containing Jellyfin's index.html (not a symlink). On macOS, use the actual versioned path if Homebrew's stable path is a symlink. The installer rejects symlinks, hardlinks, and unsafe ownership/permissions rather than silently relaxing them.
 
-### Testing a fork or development branch
+The installer copies the five verified local assets into `web/abyss-hardened/` and adds a local stylesheet and loader to index.html. It does not change Jellyfin branding or account preferences. Select Dark for the client and dashboard before installing, and arrange home sections as desired. Remove any older Abyss CDN import manually; leave unrelated custom CSS unchanged.
 
-The installer normally downloads its CSS and Spotlight files from the upstream `main` branch. Override the source explicitly when testing a fork or branch:
+A private recovery directory named `.abyss-hardened-state-<web-directory-name>` is created in the web directory's parent, outside the document root. Keep it until uninstall. It contains the original index, hashes and metadata. Start Jellyfin manually, then refresh the browser.
 
-```bash
-ABYSS_REPO=owner/abyss-jellyfin \
-ABYSS_BRANCH=branch-name \
-sudo -E ./setup.sh
+## Uninstall
+
+Stop Jellyfin, then use the same installer account:
+
+```sh
+bash setup.sh uninstall /usr/share/jellyfin/web
 ```
 
-PowerShell uses the same `ABYSS_REPO` and `ABYSS_BRANCH` environment variables.
-Use a branch name without `/`; jsDelivr treats the first slash after the branch as the start of the file path.
+The installer checks the backup and current index and only removes files belonging to this install. If Jellyfin has upgraded or files were changed, it refuses to overwrite the new index; inspect the differences and recover manually. An interrupted install may require manual recovery using the private backup. Do not blindly restore an old index over a newer Jellyfin version.
 
-</details>
+## Containers
 
-<!-- Docker -->
+Use an isolated test container with Python 3 and Bash available. Mount or copy the reviewed source into a trusted location and run the same offline command against the container's physical web directory (often /jellyfin/jellyfin-web). Keep recovery data outside the document root. Container upgrades can replace the web assets; do not auto-reapply without checking compatibility. The old network-based init script is intentionally disabled.
 
-<details>
-<summary><h2>Docker</h2></summary>
+## CSS-only alternative
 
-> as Docker containers are ephemeral, modifications made inside them are usually destroyed when you update your container's image. below are **two methods** depending on which image you use:
+For no additional JavaScript, copy the contents of the reviewed local abyss.css into Jellyfin's Custom CSS field. Do not add a remote import. This mode does not include Spotlight. Remove the CSS manually when no longer needed.
 
+## Verification
 
-<details>
-<summary><h3>Method 1: Automated Init Script (recommended for <code>linuxserver/jellyfin</code>)</h3></summary>
+Run the security tests and inspect the browser Network panel on a clean Jellyfin session; filter for the installed theme files and confirm that all Spotlight requests target the current Jellyfin origin. Jellyfin itself, plugins, metadata providers or existing custom CSS may independently make network requests. This fork cannot control them.
 
-The `linuxserver/jellyfin` image supports custom initialization scripts. This method automatically downloads and re-applies the Abyss spotlight theme every time your container starts or updates, making it completely persistent. 
-
-**1. Download the Init Script**
-Download the [`abyss-spotlight.sh`](https://raw.githubusercontent.com/AumGupta/abyss-jellyfin/main/scripts/docker/abyss-spotlight.sh) script and place it in your Jellyfin config directory under a new folder named `custom-cont-init.d`. Make sure it is executable.
-
-```bash
-mkdir -p ./jellyfin/config/custom-cont-init.d
-curl -fsSL https://raw.githubusercontent.com/AumGupta/abyss-jellyfin/main/scripts/docker/abyss-spotlight.sh \
-  -o ./jellyfin/config/custom-cont-init.d/abyss-spotlight.sh
-chmod +x ./jellyfin/config/custom-cont-init.d/abyss-spotlight.sh
-```
-
-**2. Mount the Volume in Docker Compose**
-You must explicitly mount the init script directory in your `docker-compose.yml` for the container to detect it:
-
-```yaml
-services:
-  jellyfin:
-    image: lscr.io/linuxserver/jellyfin:latest
-    volumes:
-      - /path/to/your/jellyfin/config:/config
-      - /path/to/your/jellyfin/config/custom-cont-init.d:/custom-cont-init.d # <-- Add this line
-      # ... your other media mounts ...
-```
-
-**3. Apply the CSS & Restart**
-
-  * Go to your Jellyfin **Dashboard \> General \> Custom CSS** and add the import URL:
-```
-@import url('https://cdn.jsdelivr.net/gh/AumGupta/abyss-jellyfin@main/abyss.css');
-```
-  * Restart your container (`docker compose up -d`). You can check the container logs to verify the script ran successfully.
-
-</details>
-
-
-<details>
-<summary><h3>Method 2: Interactive setup (For <code>jellyfin/jellyfin</code> and others)</h3></summary>
-
-> ## NOTE
-> This will work for all jellyfin docker images including:
-> * jellyfin/jellyfin 
-> * linuxserver/jellyfin
-> * ghcr.io/hotio/jellyfin
-
-Download the latest **`abyss-setup-vX.X.X.sh`** from the [Releases](https://github.com/AumGupta/abyss-jellyfin/releases/latest)
-
-Copy it to the mounted config folder for your jellyfin container
-
-Enter the container using the following command:
-
-```bash
-docker exec -it {container_name} bash
-```
-> Replace {container_name} with the name or id of your jellyfin container
-
-Then run the following commands:
-
-```bash
-chmod +x abyss-setup-vX.X.X.sh
-./abyss-setup-vX.X.X.sh
-```
-> Make sure to run these from within the container
-> You have to be in the container as the root user
-
-> ## NOTE
-> Requires `curl` and `python3`, which are available by default on most Linux distributions.
-</details>
-
-</details>
-
-
-<!-- Manual -->
-<details>
-<summary><h2>Manual Setup</h2><br>If you prefer not to use the installers, follow these steps to manually install Abyss with the Spotlight feature.</summary>
-
-## 1. Apply Abyss CSS
-
-Go to:
-
-**Dashboard > Branding > Custom CSS**
-
-Paste:
-
-```css
-@import url('https://cdn.jsdelivr.net/gh/AumGupta/abyss-jellyfin@main/abyss.css');
-```
-
-Save.
-
-## 2. Set Theme to Dark
-
-Go to:
-
-**Settings > Display**
-
-* Set **Theme** to **Dark**
-
-> Abyss requires the Dark base theme to display correctly.
-> Jellyfin 12's default Modern interface and the Desktop (Legacy) interface are both supported.
-
-
-## 3. Configure Home Sections (Recommended)
-
-Go to:
-
-**Settings > Home**
-
-Arrange sections in this exact order:
-
-1. Continue Watching
-2. Next Up
-3. My Media
-4. Recently Added
-
-
-## 4. Install Spotlight (Manual Injection)
-
-### Step 4.1: Locate your Jellyfin web directory
-
-#### Typical locations:
-- **Windows** 
-  - `C:\Program Files\Jellyfin\Server\jellyfin-web\`
-  - `C:\Program Files (x86)\Jellyfin\Server\jellyfin-web`
-  - `C:\ProgramData\Jellyfin\Server\jellyfin-web`
-- **Linux (native packages)**
-  - `/usr/share/jellyfin/web`
-  - `/usr/lib/jellyfin/web`
-  - `/var/lib/jellyfin/web`
-  - `/opt/jellyfin/web`
-- **MacOS (Homebrew (intel and apple Silicon))**
-  - `/usr/local/share/jellyfin/web`
-  - `/opt/homebrew/share/jellyfin/web`
-  - `/opt/homebrew/opt/jellyfin/web`
-  - `/usr/local/opt/jellyfin/web`
-- **MacOS (App bundle)**
-  - `/Applications/Jellyfin.app/Contents/Resources/jellyfin-web`
-  - `$HOME/Applications/Jellyfin.app/Contents/Resources/  - jellyfin-web`
-  - `/Applications/Jellyfin.app/Contents/Resources/web`
-  - `$HOME/Applications/Jellyfin.app/Contents/Resources/web`
-- **Docker (jellyfin/jellfin (*official image*))** 
-  - `/jellyfin/jellyfin-web`
-    > Note: this is the path inside the container, not on the host. 
-
-### Step 4.2: Create folders
-
-Inside `jellyfin-web`, create:
-
-```
-/ui
-```
-
-### Step 4.3: Download required files
-
-Download these files from the repo:
-
-* [`scripts/spotlight/spotlight.html`](https://github.com/AumGupta/abyss-jellyfin/blob/main/scripts/spotlight/spotlight.html)
-* [`scripts/spotlight/spotlight.css`](https://github.com/AumGupta/abyss-jellyfin/blob/main/scripts/spotlight/spotlight.css)
-* [`scripts/spotlight/spotlight-loader.js`](https://github.com/AumGupta/abyss-jellyfin/blob/main/scripts/spotlight/spotlight-loader.js)
-
-Place them in:
-
-```
-jellyfin-web/ui/
-```
-
-### Step 4.4: Load Spotlight
-
-Open `jellyfin-web/index.html` and add this line immediately before `</body>`:
-
-```html
-<script src="ui/spotlight-loader.js" data-abyss-spotlight></script>
-```
-
-## 5. Restart Jellyfin
-
-Restart your Jellyfin server.
-
-## 6. Final Steps
-
-* Clear browser cache
-* Hard refresh (**Ctrl + F5**)
-* Restart Jellyfin Media Player (if using desktop app)
-
-> ## NOTE
-> * The Spotlight feature adds one marked script tag to Jellyfin's `index.html`
-> * Updates to Jellyfin may overwrite these changes
-> * Re-run the installer after a Jellyfin update to restore Spotlight
-
-
-## Tip
-
-Enable:
-
-**Settings > Display > Show Backdrops**
-
-for the best visual experience.
-
-## Customisation
-
-You can tweak colors, radius, and more here:
-[https://aumgupta.github.io/abyss-jellyfin/](https://aumgupta.github.io/abyss-jellyfin/)
-
-
-</details>
-
-
-<details>
-<summary><h2>Plugin Support</h2><br>If you use additional plugins, like <em>Jellyfin Enhanced</em>, <em>Media Bar Enhanced</em>, etc, then you can import its <code>abyss-*css</code> override file.</summary>
-
-Just copy the plugin specific import from the list and paste below the `@import` line of `abyss.css` in a series:
-
-```css
-@import url('https://cdn.jsdelivr.net/gh/AumGupta/abyss-jellyfin@main/abyss.css');
-
-[PASTE PLUGIN SPECIFIC @IMPORT HERE]
-```
-
-> NOTE:
-> These are version specific overrides and need maintenance. It's assured that `abyss-*css` overrides will be updated as plugins evolve, but newer versions of plugins might lead to delayed updates to these override files.
-
-### 1. Jellyfin Enhanced `v11.3.0.0`
-
-```css
-@import url('https://cdn.jsdelivr.net/gh/AumGupta/abyss-jellyfin@main/styles/abyss-je.css');
-```
-
-### 2. Media Bar Enhanced `v1.9.0.0`
-```css
-@import url('https://cdn.jsdelivr.net/gh/AumGupta/abyss-jellyfin@main/styles/abyss-mbe.css');
-```
-
-</details>
+To update, manually review a new commit, uninstall the old theme while its index still matches, verify the new source, and install it. No automatic check or download is provided.
