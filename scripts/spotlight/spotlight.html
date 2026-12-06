@@ -5,10 +5,6 @@
 	<meta charset="UTF-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 	<title>Abyss Spotlight</title>
-	<link rel="preconnect" href="https://fonts.googleapis.com" />
-	<link
-		href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,opsz,wght@0,17..18,400..700;1,17..18,400..700&display=swap"
-		rel="stylesheet" />
 	<link rel="stylesheet" href="spotlight.css" />
 </head>
 
@@ -29,30 +25,6 @@
 	<button id="clickzone" type="button" aria-label="View item details"></button>
 	<div id="empty" style="display:none">Nothing to show</div>
 
-	<!-- Update notification -->
-	<div id="update-toast" style="display:none" role="status" aria-live="polite">
-		<div id="update-toast-inner">
-			<div id="update-toast-top">
-				<svg id="update-icon" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960"
-					width="24px" fill="currentColor">
-					<path
-						d="M480-323.39 314.31-489.08l32.61-32.23 110.39 110V-780h45.38v368.69l110.39-110 32.61 32.23L480-323.39ZM237.69-180q-23.53 0-40.61-17.08T180-237.69V-363h45.39v125.31q0 4.61 3.84 8.46 3.85 3.84 8.46 3.84h484.62q4.61 0 8.46-3.84 3.84-3.85 3.84-8.46V-363H780v125.31q0 23.53-17.08 40.61T722.31-180H237.69Z" />
-				</svg>
-				<span id="update-text"></span>
-				<button id="update-dismiss" aria-label="Dismiss notification">
-					<svg xmlns="http://www.w3.org/2000/svg" height="14px" viewBox="0 -960 960 960" width="14px"
-						fill="currentColor">
-						<path
-							d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z" />
-					</svg>
-				</button>
-			</div>
-			<div id="update-toast-actions">
-				<a id="update-link" href="#" target="_blank" rel="noopener noreferrer">View release</a>
-				<button id="update-mute" type="button">Don't show again</button>
-			</div>
-		</div>
-	</div>
 
 	<script>
 		// Updated automatically by the installer on each install/update.
@@ -299,65 +271,6 @@
 					{ transform: 'scale(1) translate(0, 0)' },
 					{ transform: `scale(1.08) translate(${panX}%, ${panY}%)` }
 				], { duration: 9000, easing: 'linear', fill: 'forwards' });
-			}
-
-			function semverGt(a, b) {
-				const current = a.split('.').map(Number);
-				const installed = b.split('.').map(Number);
-				for (let i = 0; i < 3; i++) {
-					if ((current[i] || 0) > (installed[i] || 0)) return true;
-					if ((current[i] || 0) < (installed[i] || 0)) return false;
-				}
-				return false;
-			}
-
-			async function isAdminUser(base, token, userId) {
-				try {
-					const response = await fetch(`${base}/Users/${userId}`, { headers: authHeaders(token) });
-					if (!response.ok) return false;
-					const data = await response.json();
-					return !!data?.Policy?.IsAdministrator;
-				} catch {
-					// If we can't confirm admin status, err on the side of not nagging non-admins.
-					return false;
-				}
-			}
-
-			async function checkForUpdate(base, token, userId) {
-				const sessionDismissKey = 'abyss-update-dismissed';
-				const checkKey = 'abyss-update-checked-at';
-				if (sessionStorage.getItem(sessionDismissKey)) return;
-				if (Date.now() - Number(sessionStorage.getItem(checkKey) || 0) < 21600000) return;
-				try {
-					if (base && token && userId) {
-						const admin = await isAdminUser(base, token, userId);
-						if (!admin) return;
-					}
-					const response = await fetch('https://api.github.com/repos/AumGupta/abyss-jellyfin/releases/latest');
-					sessionStorage.setItem(checkKey, String(Date.now()));
-					if (!response.ok) return;
-					const data = await response.json();
-					const latest = (data.tag_name || '').replace(/^v/, '');
-					if (!latest || !semverGt(latest, ABYSS_SPOTLIGHT_VERSION)) return;
-					const muteKey = `abyss-update-muted-v${latest}`;
-					if (localStorage.getItem(muteKey)) return;
-					$('update-text').textContent = `Abyss v${latest} available, download and re-run the installer to update.`;
-					$('update-link').href = data.html_url || `https://github.com/AumGupta/abyss-jellyfin/releases/tag/v${latest}`;
-					$('update-toast').style.display = 'flex';
-					requestAnimationFrame(() => $('update-toast').classList.add('visible'));
-					const hideToast = () => {
-						$('update-toast').classList.remove('visible');
-						setTimeout(() => { $('update-toast').style.display = 'none'; }, 400);
-					};
-					$('update-dismiss').addEventListener('click', () => {
-						hideToast();
-						sessionStorage.setItem(sessionDismissKey, '1');
-					}, { once: true });
-					$('update-mute').addEventListener('click', () => {
-						hideToast();
-						localStorage.setItem(muteKey, '1');
-					}, { once: true });
-				} catch { /* Updates are optional when GitHub is unavailable. */ }
 			}
 
 			const base = getBaseUrl();
@@ -793,7 +706,6 @@
 				}
 			});
 
-			checkForUpdate(base, token, userId);
 			if (!document.hidden) resume();
 		})();
 	</script>
