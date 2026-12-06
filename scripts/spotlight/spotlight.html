@@ -162,17 +162,10 @@
 			}
 
 			function getBaseUrl() {
-				try {
-					const loc = window.top.location;
-					const match = loc.pathname.match(/^(.*?)\/web\b/);
-					return normalizeAddress(`${loc.protocol}//${loc.host}${match ? match[1] : ''}`);
-				} catch {
-					try {
-						const credentials = JSON.parse(localStorage.getItem('jellyfin_credentials'));
-						const server = credentials?.Servers?.find(entry => entry.AccessToken && entry.UserId);
-						return normalizeAddress(server?.ManualAddress || server?.LocalAddress || server?.RemoteAddress);
-					} catch { return ''; }
-				}
+				const loc = window.location;
+				if (!['http:', 'https:'].includes(loc.protocol)) return '';
+				const match = loc.pathname.match(/^(.*?)\/web\/ui\/spotlight\.html$/);
+				return match ? normalizeAddress(loc.origin + match[1]) : '';
 			}
 
 			function getAuth(baseUrl) {
@@ -181,8 +174,7 @@
 					const servers = credentials?.Servers || [];
 					const matchesBase = server => [server.ManualAddress, server.LocalAddress, server.RemoteAddress]
 						.some(address => normalizeAddress(address) === baseUrl);
-					const server = servers.find(entry => entry.AccessToken && entry.UserId && matchesBase(entry))
-						|| servers.find(entry => entry.AccessToken && entry.UserId);
+					const server = servers.find(entry => entry.AccessToken && entry.UserId && matchesBase(entry));
 					return { token: server?.AccessToken, userId: server?.UserId };
 				} catch { return {}; }
 			}
@@ -232,7 +224,7 @@
 			async function fetchImage(url, signal) {
 				if (imageCache.has(url)) return imageCache.get(url);
 				try {
-					const response = await fetch(url, { headers, signal });
+					const response = await fetchLocal(url, signal);
 					if (!response.ok) return null;
 					const objectUrl = URL.createObjectURL(await response.blob());
 					imageCache.set(url, objectUrl);
@@ -278,8 +270,20 @@
 			if (!base || !token || !userId) { $('empty').style.display = 'flex'; return; }
 			const headers = authHeaders(token);
 
+			function fetchLocal(value, signal) {
+				const url = new URL(value, window.location.href);
+				const server = new URL(base);
+				const prefix = server.pathname.replace(/\/+$/, '') + '/';
+				if (url.origin !== window.location.origin || url.origin !== server.origin ||
+					url.username || url.password || !url.pathname.startsWith(prefix)) {
+					throw new Error('Blocked non-local Spotlight request');
+				}
+				return fetch(url.href, { headers, signal, mode: 'same-origin', redirect: 'error' });
+			}
+
+
 			async function fetchJson(url, signal) {
-				const response = await fetch(url, { headers, signal });
+				const response = await fetchLocal(url, signal);
 				return response.ok ? response.json() : {};
 			}
 
