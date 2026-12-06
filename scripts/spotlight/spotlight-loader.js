@@ -4,7 +4,7 @@
   var STYLE_ID = "abyss-spotlight-frame-style";
   var FRAME_CLASS = "featurediframe";
 
-  var spotlightUrl = "ui/spotlight.html";
+  var spotlightUrl = "abyss-hardened/spotlight.html";
   try {
     var cs = document.currentScript;
     if (cs && cs.src) {
@@ -131,8 +131,8 @@
     if (!url || !backdropOverlay || typeof url !== "string") return;
     try {
       var parsed = new URL(url, window.location.href);
-      if (parsed.origin !== window.location.origin || parsed.username || parsed.password ||
-          !/\/Items\/[^/]+\/Images\/(?:Primary|Backdrop)(?:\/\d+)?$/i.test(parsed.pathname)) return;
+      if (parsed.protocol !== "blob:" || parsed.origin !== window.location.origin ||
+          !/^blob:https?:\/\/[^/]+\/[a-f0-9-]+$/i.test(parsed.href)) return;
       url = parsed.href;
     } catch (e) { return; }
     safe(function () {

@@ -6,10 +6,10 @@ import vm from 'node:vm';
 const html = await readFile(new URL('../scripts/spotlight/spotlight.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../scripts/spotlight/spotlight.css', import.meta.url), 'utf8');
 const loader = await readFile(new URL('../scripts/spotlight/spotlight-loader.js', import.meta.url), 'utf8');
-const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+const script = await readFile(new URL('../scripts/spotlight/spotlight.js', import.meta.url), 'utf8');
 
-test('spotlight inline script parses', () => {
-  assert.ok(script, 'inline script should exist');
+test('spotlight external script parses', () => {
+  assert.ok(script, 'external script should exist');
   assert.doesNotThrow(() => new vm.Script(script));
 });
 
