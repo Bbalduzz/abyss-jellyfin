@@ -1,2 +1,3 @@
 @echo off
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\..\setup.ps1"
+echo Legacy installer disabled. See SETUP.md for supported offline installation.
+exit /b 1
